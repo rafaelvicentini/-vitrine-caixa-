@@ -10,7 +10,7 @@ Telas:
                       com etiquetas de pagamento, marcar fiado como pago, cancelar venda e gráficos de rosca
   • Nova venda      — catálogo/caixa, carrinho, registrar venda (baixa estoque) e pedido pelo WhatsApp
   • Estoque         — cadastro, edição, reposição, exclusão e alerta de estoque baixo
-  • Opções          — dados do negócio, link público da vitrine, backup CSV, troca de PIN
+  • Opções          — dados do negócio, tamanho da letra, link da vitrine, backup e restauração, troca de PIN
   • Avaliar         — questionário de validação (sem PIN), gravado no SQLite
   • Pesquisador     — resumo das avaliações (contagens, médias) e exportação CSV
 
@@ -27,7 +27,6 @@ import html
 import io
 import os
 import time
-import zipfile
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -51,6 +50,8 @@ CSS = """
   :root { --roxo:#9b1fe8; --magenta:#c026d3; --verde:#16a34a; --texto:#1f1534; --suave:#6b6880;
           --borda:#ece8f3; --sombra:0 4px 18px rgba(46,16,101,.07); }
   html, body, .stApp, .stMarkdown, p, label, input, textarea, button, h1, h2, h3, h4 { font-family:'Poppins', sans-serif; }
+  /* Grande é o padrão do app. Opções troca para 18px (Padrão) ou 24px (Extra grande). */
+  html { font-size: 20px; }
   .stApp { background:#f6f5fa; }
   .block-container { padding-top:1.4rem; padding-bottom:9rem; max-width:1240px; }
   [data-testid="stHeader"] { background:transparent; }
@@ -63,9 +64,9 @@ CSS = """
   .logo { display:flex; align-items:center; gap:10px; margin:0 0 6px 2px; }
   .logo b { font-size:1.08rem; color:var(--texto); font-weight:700; letter-spacing:-.2px; }
   .logo b span { color:var(--magenta); }
-  .logo small { display:block; color:var(--suave); font-size:.72rem; font-weight:400; margin-top:-2px; }
-  .lojanome { background:#f6f0ff; color:#5b1a99; border-radius:12px; padding:8px 12px; font-size:.82rem; margin:10px 0 14px; }
-  .lojanome b { display:block; font-size:.92rem; color:var(--texto); }
+  .logo small { display:block; color:var(--suave); font-size:.85rem; font-weight:400; margin-top:-2px; }
+  .lojanome { background:#f6f0ff; color:#5b1a99; border-radius:12px; padding:8px 12px; font-size:.95rem; margin:10px 0 14px; }
+  .lojanome b { display:block; font-size:1.05rem; color:var(--texto); }
   section[data-testid="stSidebar"] .stButton button > div { justify-content:flex-start; width:100%; }
   [data-testid="stSidebarHeader"] { height:2.2rem; min-height:0; }
   @media (min-width: 768px) { .block-container { padding-left:2.2rem; padding-right:2.2rem; padding-top:1.6rem; } }
@@ -93,11 +94,11 @@ CSS = """
   [class*="st-key-card"] { background:#fff; border:1px solid var(--borda); border-radius:18px; box-shadow:var(--sombra);
        padding:16px 18px; }
   .ctitle { font-weight:600; font-size:1rem; color:var(--texto); margin:0 0 2px; }
-  .csub { color:var(--suave); font-size:.8rem; margin:0 0 6px; }
+  .csub { color:var(--suave); font-size:.95rem; margin:0 0 6px; }
   .cab { margin:2px 0 12px; }
   .cab h2 { font-size:1.55rem; font-weight:700; color:var(--texto); margin:0; padding:0; letter-spacing:-.4px; }
   .cab p { margin:0; color:var(--suave); font-size:.9rem; }
-  .suave { color:var(--suave); font-size:.85rem; }
+  .suave { color:var(--suave); font-size:1rem; }
   .baixo { color:#b45309; font-weight:600; }
   .alerta { background:#fff7e6; border:1px solid #fcd9a0; color:#7a3e00; border-radius:14px; padding:10px 14px; margin:4px 0 12px; font-size:.9rem; }
 
@@ -108,15 +109,15 @@ CSS = """
   .pcard .foto img { width:100%; height:100%; object-fit:cover; }
   .pcard .nome { font-weight:600; line-height:1.25; color:var(--texto); }
   .pcard .preco { color:var(--roxo); font-weight:700; }
-  .tag { display:inline-block; background:#f3f1f8; color:#5c5873; border-radius:999px; padding:1px 9px; font-size:.72rem; margin-left:2px; }
+  .tag { display:inline-block; background:#f3f1f8; color:#5c5873; border-radius:999px; padding:2px 10px; font-size:.85rem; margin-left:2px; }
 
   /* KPIs */
   .kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin:6px 0 16px; }
   .kpi { background:#fff; border:1px solid var(--borda); border-radius:18px; box-shadow:var(--sombra); padding:16px; display:flex; gap:12px; align-items:center; }
   .kpi .ic { width:46px; height:46px; flex:0 0 46px; border-radius:14px; display:flex; align-items:center; justify-content:center; }
-  .kpi .kl { color:var(--suave); font-size:.8rem; }
+  .kpi .kl { color:var(--suave); font-size:.95rem; }
   .kpi .kv { color:var(--texto); font-size:1.28rem; font-weight:700; line-height:1.25; white-space:nowrap; }
-  .kpi .ks { color:var(--suave); font-size:.74rem; }
+  .kpi .ks { color:var(--suave); font-size:.88rem; }
 
   /* lista de vendas */
   [class*="st-key-venda_"] { background:#fff; border:1px solid var(--borda); border-radius:16px; padding:10px 8px 10px 14px; }
@@ -125,18 +126,18 @@ CSS = """
        color:#fff; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:.85rem; }
   .vrow .vi { flex:1 1 auto; min-width:0; }
   .vrow .vt { font-weight:600; color:var(--texto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .vrow .vs { color:var(--suave); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .vrow .vs { color:var(--suave); font-size:.95rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .vrow .vr { text-align:right; flex:0 0 auto; }
   .vrow .vv { font-weight:700; color:var(--texto); }
   .vrow .vp { margin-top:3px; }
-  table.top { width:100%; border-collapse:collapse; font-size:.85rem; margin-top:6px; border:none !important; }
+  table.top { width:100%; border-collapse:collapse; font-size:1rem; margin-top:6px; border:none !important; }
   table.top th, table.top td { border-left:none !important; border-right:none !important; border-top:none !important; background:transparent !important; }
-  table.top th { text-align:left; color:var(--suave); font-weight:500; font-size:.75rem; padding:4px 6px; border-bottom:1px solid var(--borda); }
+  table.top th { text-align:left; color:var(--suave); font-weight:500; font-size:.88rem; padding:4px 6px; border-bottom:1px solid var(--borda); }
   table.top td { padding:7px 6px; border-bottom:1px solid #f3f0f8; color:var(--texto); }
   table.top th:nth-child(n+2), table.top td:nth-child(n+2) { text-align:right; white-space:nowrap; }
   table.top .rk { display:inline-flex; width:20px; height:20px; border-radius:50%; background:#f3e8ff; color:var(--roxo);
-       font-size:.7rem; font-weight:700; align-items:center; justify-content:center; margin-right:8px; }
-  .pill { display:inline-block; border-radius:999px; padding:2px 10px; font-size:.68rem; font-weight:600; letter-spacing:.4px; margin-right:4px; }
+       font-size:.8rem; font-weight:700; align-items:center; justify-content:center; margin-right:8px; }
+  .pill { display:inline-block; border-radius:999px; padding:2px 10px; font-size:.8rem; font-weight:600; letter-spacing:.4px; margin-right:4px; }
   .st-key-navpub button[aria-checked="true"] { background:var(--roxo) !important; color:#fff !important; border-color:var(--roxo) !important; }
   .st-key-navpub button { background:#fff; }
   .p-ok { background:#dcfce7; color:#15803d; }  .p-rec { background:#ffedd5; color:#c2410c; }
@@ -145,11 +146,11 @@ CSS = """
 
   /* legenda das roscas */
   .leg { display:flex; flex-direction:column; gap:6px; margin-top:4px; }
-  .leg div { display:flex; align-items:center; gap:8px; font-size:.82rem; color:#3f3b52; }
+  .leg div { display:flex; align-items:center; gap:8px; font-size:.95rem; color:#3f3b52; }
   .leg i { width:10px; height:10px; border-radius:50%; flex:0 0 10px; }
   .leg span.n { flex:1 1 auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .leg b { font-weight:600; color:var(--texto); }
-  .leg .suave { white-space:nowrap; font-size:.76rem; }
+  .leg .suave { white-space:nowrap; font-size:.9rem; }
   [class*="st-key-card_donut"] { min-height:400px; }
   @media (max-width: 767.98px) { [class*="st-key-card_donut"] { min-height:0; } }
 
@@ -181,10 +182,10 @@ CSS = """
     .st-key-navmob [data-testid="stButtonGroup"], .st-key-navmob [data-testid="stButtonGroup"] > div { flex-wrap:nowrap !important; overflow-x:auto; }
     .st-key-navmob .stElementContainer, .st-key-navmob [data-testid="stButtonGroup"], .st-key-navmob [data-testid="stButtonGroup"] > div { width:100% !important; max-width:100% !important; gap:4px; }
     .st-key-navmob button { flex:1 1 0 !important; max-width:none !important; white-space:nowrap; min-height:54px; padding:4px 2px !important;
-         font-size:.72rem; border-radius:14px !important; }
+         font-size:.82rem; border-radius:14px !important; }
     .st-key-navmob button > div > span { display:flex; flex-direction:column; align-items:center; gap:1px; }
     .st-key-navmob button [data-testid="stIconMaterial"] { font-size:1.25rem; margin:0; }
-    .st-key-navmob button p { font-size:.72rem; }
+    .st-key-navmob button p { font-size:.82rem; }
     .st-key-navmob button[aria-checked="true"] { background:var(--roxo) !important; color:#fff !important; }
     .kpis { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
     .kpi { padding:12px; gap:10px; flex-direction:column; align-items:flex-start; }
@@ -194,6 +195,11 @@ CSS = """
     .st-key-fab { right:16px; bottom:16px; }
     [class*="st-key-card"] { padding:12px 12px; }
   }
+  .stDownloadButton button p, [class*="st-key-acoes"] button p { white-space: normal !important; line-height: 1.25; }
+  [data-testid="stWidgetLabel"] p,
+  [data-testid="stCaptionContainer"] p,
+  [data-baseweb="input"] input,
+  [data-baseweb="textarea"] textarea { font-size: 1rem !important; }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -257,6 +263,17 @@ def largura_max(px: int) -> None:
     st.markdown(f"<style>.block-container {{ max-width:{px}px; }}</style>", unsafe_allow_html=True)
 
 
+# Padrão já é maior que o tamanho antigo (16px). Grande é o padrão gravado na loja.
+PX_FONTE = {"padrao": "18px", "grande": "20px", "extra": "24px"}
+
+
+def aplicar_tamanho_fonte(loja: dict | None) -> None:
+    """Aplica a letra da loja. Sem loja (entrar, avaliar), usa Grande."""
+    chave = (loja or {}).get("tamanho_fonte") or "grande"
+    px = PX_FONTE.get(chave, PX_FONTE["grande"])
+    st.markdown(f"<style>html {{ font-size: {px} !important; }}</style>", unsafe_allow_html=True)
+
+
 def url_base() -> str:
     """Endereço do app (para montar links). Pode ser fixado em secrets/variável APP_URL."""
     fixo = os.environ.get("APP_URL") or _segredo("APP_URL")
@@ -295,9 +312,14 @@ def cartao_produto(p: dict, mostrar_estoque_baixo: bool = False, extra: str = ""
     else:
         disp = f'{est} disponíve{"l" if est == 1 else "is"}'
     cat = f' <span class="tag">{esc(p["categoria"])}</span>' if p.get("categoria") else ""
+    variacao = f' <span class="tag">{esc(p["variacao"])}</span>' if (p.get("variacao") or "").strip() else ""
+    desc_txt = " ".join((p.get("descricao") or "").split())
+    if len(desc_txt) > 140:
+        desc_txt = desc_txt[:139].rstrip() + "…"
+    desc = f'<div class="csub">{esc(desc_txt)}</div>' if desc_txt else ""
     return (f'<div class="pcard"><div class="foto">{foto}</div><div>'
             f'<div class="nome">{esc(p["nome"])}</div><div class="preco">{db.moeda(p["preco_centavos"])}</div>'
-            f'<div class="suave">{disp}{cat}{extra}</div></div></div>')
+            f'<div class="suave">{disp}{cat}{variacao}{extra}</div>{desc}</div></div>')
 
 
 def kpis(cartoes: list[tuple[str, str, str, str, str]]) -> None:
@@ -433,11 +455,12 @@ def tela_catalogo(loja: dict, modo_dono: bool) -> None:
         return
     col_prod, col_cart = st.columns([1.55, 1], gap="large")
     with col_prod:
-        busca = st.text_input("Buscar", placeholder="🔎 Buscar produto ou categoria", label_visibility="collapsed")
+        busca = st.text_input("Buscar", placeholder="🔎 Buscar produto, categoria ou variação", label_visibility="collapsed")
         if busca:
             t = db.unicodedata.normalize("NFD", busca).encode("ascii", "ignore").decode().lower()
             norm = lambda s: db.unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode().lower()  # noqa: E731
-            produtos_vis = [p for p in produtos if t in norm(p["nome"]) or t in norm(p["categoria"])]
+            produtos_vis = [p for p in produtos if t in norm(p["nome"]) or t in norm(p.get("categoria"))
+                            or t in norm(p.get("variacao")) or t in norm(p.get("descricao"))]
         else:
             produtos_vis = produtos
         v = ss.carrinho_v
@@ -465,21 +488,18 @@ def tela_catalogo(loja: dict, modo_dono: bool) -> None:
         n = sum(q for _, q in itens)
         st.markdown(f'<div class="total">{n} ite{"m" if n == 1 else "ns"} · <b>{db.moeda(total)}</b></div>',
                     unsafe_allow_html=True)
-        st.markdown("\n".join(f"- {q} × {p['nome']} — {db.moeda(p['preco_centavos'] * q)}" for p, q in itens))
-
-        linhas = [f"*Pedido — {loja['nome']}*", ""] + [
-            f"• {q}x {p['nome']} — {db.moeda(p['preco_centavos'] * q)}" for p, q in itens] + [
-            "", f"*Total: {db.moeda(total)}*"]
+        st.markdown("\n".join(
+            f"- {q} × {db.nome_com_variacao(p['nome'], p.get('variacao'))} — {db.moeda(p['preco_centavos'] * q)}"
+            for p, q in itens))
+        itens_txt = [{"nome": p["nome"], "variacao": p.get("variacao"), "descricao": p.get("descricao"),
+                      "quantidade": q, "preco_centavos": p["preco_centavos"]} for p, q in itens]
         if not modo_dono:
             nome_cli = st.text_input("Seu nome (opcional)")
             obs = st.text_input("Observação (opcional)", placeholder="Ex.: entregar à tarde")
-            if nome_cli:
-                linhas.append(f"Nome: {nome_cli}")
-            if obs:
-                linhas.append(f"Obs.: {obs}")
+            texto_pedido = db.texto_pedido_whatsapp(loja["nome"], itens_txt, cliente=nome_cli, obs=obs, rotulo_cliente="Nome")
             if loja["whatsapp"]:
                 with st.container(key="zap"):
-                    st.link_button("📲 Enviar pedido pelo WhatsApp", link_whatsapp(loja["whatsapp"], "\n".join(linhas)),
+                    st.link_button("📲 Enviar pedido pelo WhatsApp", link_whatsapp(loja["whatsapp"], texto_pedido),
                                    width="stretch")
             else:
                 st.warning("Esta loja ainda não informou o WhatsApp para pedidos.")
@@ -493,8 +513,7 @@ def tela_catalogo(loja: dict, modo_dono: bool) -> None:
         forma = st.selectbox("Forma de pagamento", db.FORMAS_PAGAMENTO, key=f"forma_{v}",
                              help="“Fiado” fica como A RECEBER até você marcar como pago em Vendas.")
         obs = st.text_input("Observação (opcional)", key=f"obs_{v}")
-        if cliente:
-            linhas.append(f"Cliente: {cliente}")
+        texto_pedido = db.texto_pedido_whatsapp(loja["nome"], itens_txt, cliente=cliente)
         with st.container(key="registrar"):
             registrar = st.button("✅ Registrar venda", width="stretch")
         if registrar:
@@ -506,7 +525,7 @@ def tela_catalogo(loja: dict, modo_dono: bool) -> None:
                 ss.carrinho_v += 1
                 ss.msg = f"Venda nº {vid} registrada: {db.moeda(total)}. Estoque atualizado."
                 st.rerun()
-        st.link_button("📲 Enviar pelo WhatsApp", link_whatsapp("", "\n".join(linhas)), width="stretch")
+        st.link_button("📲 Enviar pelo WhatsApp", link_whatsapp("", texto_pedido), width="stretch")
         st.caption("“Registrar venda” grava a venda e baixa o estoque. “Enviar pelo WhatsApp” manda o resumo para um cliente.")
 
 
@@ -517,6 +536,10 @@ def tela_catalogo(loja: dict, modo_dono: bool) -> None:
 def dialogo_produto(loja: dict, p: dict | None) -> None:
     with st.form("form_produto", border=False):
         nome = st.text_input("Nome *", value=p["nome"] if p else "", max_chars=80, placeholder="Ex.: Bolo de pote de chocolate")
+        variacao = st.text_input("Variação (tamanho, cor, sabor…)", value=(p.get("variacao") if p else "") or "",
+                                 max_chars=80, placeholder="Ex.: P / vermelho")
+        descricao = st.text_area("Descrição", value=(p.get("descricao") if p else "") or "", max_chars=500, height=90,
+                                 placeholder="Ex.: bolinha de 5 cm, indicada para cães pequenos")
         categoria = st.text_input("Categoria", value=p["categoria"] if p else "", placeholder="Ex.: Doces")
         preco = st.text_input("Preço (R$) *", value=db.moeda(p["preco_centavos"])[3:] if p else "", placeholder="12,50")
         c1, c2 = st.columns(2)
@@ -533,7 +556,8 @@ def dialogo_produto(loja: dict, p: dict | None) -> None:
             f = preparar_foto(foto)
             db.salvar_produto(loja["id"], nome, categoria, centavos, int(estoque), int(minimo), na_vitrine,
                               foto=f[0] if f else None, foto_mime=f[1] if f else None,
-                              produto_id=p["id"] if p else None, remover_foto=bool(remover))
+                              produto_id=p["id"] if p else None, remover_foto=bool(remover),
+                              descricao=descricao, variacao=variacao)
         except db.ErroValidacao as e:
             st.error(str(e))
         else:
@@ -566,7 +590,7 @@ def dialogo_excluir(loja: dict, p: dict) -> None:
 def tela_produtos(loja: dict) -> None:
     c1, c2 = st.columns([3, 1.2], vertical_alignment="bottom")
     with c1:
-        cabecalho("Estoque e cadastros", "Produtos, preços, fotos e alerta de reposição")
+        cabecalho("Estoque e cadastros", "Produtos, descrição, variação, preços e alerta de reposição")
     with c2:
         if st.button("➕ Novo produto", type="primary", width="stretch"):
             dialogo_produto(loja, None)
@@ -736,8 +760,47 @@ def tela_vendas(loja: dict) -> None:
 # --------------------------------------------------------------------------
 # Opções (ajustes)
 # --------------------------------------------------------------------------
+def _bloco_restaurar(loja: dict) -> None:
+    st.markdown('<div class="ctitle" style="margin-top:14px">↩️ Restaurar backup</div>', unsafe_allow_html=True)
+    st.caption("Se os dados sumirem depois de um reinício, crie a loja de novo (com um PIN novo) e envie o zip baixado "
+               "aqui. O arquivo é conferido antes de gravar. Nada é apagado sem a sua confirmação, e as outras lojas "
+               "não mudam. Fotos e o PIN não entram no backup.")
+    arquivo = st.file_uploader("Arquivo de backup (.zip ou CSV de produtos)", type=["zip", "csv"],
+                               key="arquivo_backup", label_visibility="collapsed")
+    if arquivo is None:
+        return
+    try:
+        prev = db.interpretar_backup(arquivo.getvalue())
+    except db.ErroValidacao as e:
+        st.error(str(e))
+        return
+    st.success(prev["resumo"])
+    for aviso in prev["avisos"]:
+        st.warning(aviso)
+    tem_dados = db.loja_possui_dados(loja["id"])
+    substituir = False
+    if prev["completo"] and tem_dados:
+        substituir = st.checkbox("Substituir os produtos, vendas e movimentos desta loja pelos do arquivo",
+                                 key="confirmar_restauro")
+        st.caption("Sem esta confirmação, nada é apagado.")
+    elif not prev["completo"]:
+        st.caption("Esta planilha só atualiza produtos pelo nome. Vendas e produtos que não estão no arquivo continuam.")
+    rotulo = "Restaurar nesta loja" if prev["completo"] else "Atualizar produtos com esta planilha"
+    if st.button(rotulo, type="primary", width="stretch", key="btn_restaurar"):
+        if prev["completo"] and tem_dados and not substituir:
+            st.error("Marque a confirmação para substituir os dados desta loja. Nada foi alterado.")
+            return
+        try:
+            resultado = db.restaurar_backup(loja["id"], arquivo.getvalue(), substituir=bool(substituir))
+        except db.ErroValidacao as e:
+            st.error(str(e))
+        else:
+            ss.msg = resultado["mensagem"]
+            st.rerun()
+
+
 def tela_ajustes(loja: dict) -> None:
-    cabecalho("Opções", "Dados do negócio, link da vitrine, backup e PIN")
+    cabecalho("Opções", "Dados do negócio, letra, link da vitrine, backup e PIN")
     c_esq, c_dir = st.columns(2, gap="medium")
     with c_esq, st.container(key="card_negocio"):
         with st.form("form_loja", border=False):
@@ -747,13 +810,18 @@ def tela_ajustes(loja: dict) -> None:
                                 placeholder="(65) 99999-9999", help="Com DDD. O app adiciona o 55 do Brasil sozinho.")
             minimo = st.number_input("Estoque mínimo padrão (alerta) para novos produtos", min_value=0, step=1,
                                      value=int(loja["estoque_minimo_padrao"]))
+            fonte_atual = loja.get("tamanho_fonte") if loja.get("tamanho_fonte") in db.TAMANHOS_FONTE else "grande"
+            fonte = st.radio("Tamanho da letra", list(db.TAMANHOS_FONTE), horizontal=True,
+                             index=list(db.TAMANHOS_FONTE).index(fonte_atual),
+                             format_func=lambda k: db.ROTULO_FONTE[k],
+                             help="Padrão, Grande ou Extra grande. Fica salvo nesta loja e também na vitrine do cliente.")
             if st.form_submit_button("💾 Salvar ajustes", type="primary", width="stretch"):
                 try:
-                    db.atualizar_loja(loja["id"], nome, zap, int(minimo))
+                    db.atualizar_loja(loja["id"], nome, zap, int(minimo), tamanho_fonte=fonte)
                 except db.ErroValidacao as e:
                     st.error(str(e))
                 else:
-                    ss.msg = "Ajustes salvos."
+                    ss.msg = f"Ajustes salvos. Tamanho da letra: {db.ROTULO_FONTE.get(fonte, 'Grande')}."
                     st.rerun()
         with st.expander("🔑 Trocar PIN"):
             with st.form("form_pin", clear_on_submit=True, border=False):
@@ -782,19 +850,16 @@ def tela_ajustes(loja: dict) -> None:
             st.markdown('<div class="ctitle">💾 Backup em planilha (CSV)</div>', unsafe_allow_html=True)
             dados = db.dados_backup(loja["id"])
             hoje = datetime.now(db.FUSO).strftime("%Y-%m-%d")
-            pacote = io.BytesIO()
-            with zipfile.ZipFile(pacote, "w", zipfile.ZIP_DEFLATED) as z:
-                for nome_arq, linhas in dados.items():
-                    z.writestr(f"{nome_arq}.csv", para_csv(linhas))
-            st.download_button("⬇️ Backup completo (.zip com 3 planilhas)", pacote.getvalue(),
+            st.download_button("⬇️ Backup completo (.zip)", db.gerar_backup_zip(loja["id"]),
                                file_name=f"backup_{loja['slug']}_{hoje}.zip", mime="application/zip", width="stretch")
-            with st.container(key="acoes_backup"):
-                c1, c2 = st.columns(2)
-                c1.download_button("⬇️ Produtos (CSV)", para_csv(dados["produtos"]), file_name=f"produtos_{hoje}.csv",
-                                   mime="text/csv", width="stretch", disabled=not dados["produtos"])
-                c2.download_button("⬇️ Vendas (CSV)", para_csv(dados["vendas"]), file_name=f"vendas_{hoje}.csv",
-                                   mime="text/csv", width="stretch", disabled=not dados["vendas"])
-            st.caption("O CSV abre no Excel, no Google Planilhas e no LibreOffice.")
+            st.download_button("⬇️ Produtos (CSV)", para_csv(dados["produtos"]), file_name=f"produtos_{hoje}.csv",
+                               mime="text/csv", width="stretch", disabled=not dados["produtos"], key="csv_produtos")
+            st.download_button("⬇️ Vendas (CSV)", para_csv(dados["vendas"]), file_name=f"vendas_{hoje}.csv",
+                               mime="text/csv", width="stretch", disabled=not dados["vendas"], key="csv_vendas")
+            st.caption("O zip traz a loja (nome, WhatsApp e link — sem o PIN), os produtos (com descrição e variação), "
+                       "as vendas e os movimentos de estoque. Abre no Excel, no Google Planilhas e no LibreOffice. "
+                       "Neste servidor gratuito o banco pode zerar quando o aplicativo reinicia: baixe o backup com frequência.")
+            _bloco_restaurar(loja)
 
 
 # --------------------------------------------------------------------------
@@ -881,6 +946,13 @@ def tela_pesquisador() -> None:
 
     r = db.resumo_avaliacoes()
     st.caption(f"Link do questionário: {url_base()}?pagina=avaliar")
+    st.markdown('<div class="alerta"><b>Baixe uma cópia agora.</b> No Streamlit Community Cloud o banco pode ser apagado '
+                'quando o servidor reinicia. Exporte o CSV das avaliações logo após cada resposta.</div>',
+                unsafe_allow_html=True)
+    if r["n"]:
+        st.download_button("⬇️ Baixar todas as respostas (CSV)", para_csv(db.listar_avaliacoes()),
+                           file_name=f"avaliacoes_{datetime.now(db.FUSO):%Y-%m-%d}.csv", mime="text/csv",
+                           width="stretch", key="csv_avaliacoes_topo")
     if not r["n"]:
         st.info("Nenhuma avaliação recebida ainda.")
         if st.button("Sair do painel"):
@@ -952,7 +1024,7 @@ def tela_pesquisador() -> None:
                 st.markdown("<br>".join(partes), unsafe_allow_html=True)
     st.download_button("⬇️ Baixar todas as respostas (CSV)", para_csv(db.listar_avaliacoes()),
                        file_name=f"avaliacoes_{datetime.now(db.FUSO):%Y-%m-%d}.csv", mime="text/csv",
-                       width="stretch")
+                       width="stretch", key="csv_avaliacoes_rodape")
     if st.button("Sair do painel"):
         ss.admin_ok = False
         st.rerun()
@@ -1076,6 +1148,7 @@ qp = st.query_params
 if qp.get("loja"):
     largura_max(1080)
     loja_pub = db.obter_loja_por_slug(qp["loja"])
+    aplicar_tamanho_fonte(loja_pub)
     if not loja_pub:
         topo("Vitrine & Caixa")
         st.error("Loja não encontrada. Confira o link.")
@@ -1088,6 +1161,7 @@ if qp.get("loja"):
 # 2) Questionário direto: ?pagina=avaliar
 if qp.get("pagina") == "avaliar":
     largura_max(820)
+    aplicar_tamanho_fonte(None)
     topo("Vitrine & Caixa", "Avaliação do aplicativo")
     tela_avaliar()
     st.stop()
@@ -1096,6 +1170,7 @@ loja_atual = db.obter_loja(ss.loja_id) if ss.loja_id else None
 
 if loja_atual is None:
     ss.loja_id = None
+    aplicar_tamanho_fonte(None)
     publica = ss.get("nav_publica") or "Entrar"
     largura_max(1080 if publica == "📋 Pesquisador" else 820)
     topo("Vitrine & Caixa", "Vendas, estoque e pedidos pelo WhatsApp para pequenos negócios")
@@ -1106,6 +1181,7 @@ if loja_atual is None:
     {"Entrar": tela_entrar, "Criar minha loja": tela_criar, "★ Avaliar": tela_avaliar,
      "📋 Pesquisador": tela_pesquisador}[pagina]()
 else:
+    aplicar_tamanho_fonte(loja_atual)
     pagina = menu(loja_atual)
     mostrar_msg()
     if pagina == "vendas":
