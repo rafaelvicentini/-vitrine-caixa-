@@ -12,17 +12,17 @@ no **Projeto de Extensão III**, para os empreendedores da **Associação Comuni
 | **Entrar / Criar minha loja** | Cada empreendedor cria a sua loja com um **PIN de 4 números**. O PIN é guardado só como hash (PBKDF2‑SHA256 com sal). Cada loja vê apenas os próprios dados. |
 | **Vendas** (painel inicial) | Abas **DIA / MÊS** com seletor de datas em “chips”, cartões de **faturamento bruto, recebido, a receber (fiado) e ticket médio**, lista de vendas com cliente e etiquetas coloridas (forma de pagamento e **PAGO / A RECEBER**), menu ⋮ para **marcar fiado como pago** ou **cancelar** a venda (o estoque volta), **mais vendidos**, gráfico por hora/dia e **gráficos de rosca** por produto, categoria e forma de pagamento. Botão flutuante **+ NOVA VENDA**. |
 | **Nova venda (caixa)** | Catálogo com foto, preço e estoque. Escolhe as quantidades, informa cliente (opcional) e forma de pagamento, **registra a venda** (baixa o estoque automaticamente) ou envia o resumo pelo WhatsApp. Mostra **alerta de estoque baixo**. |
-| **Estoque e cadastros** | Cadastrar, **editar**, **repor estoque** e **excluir** produtos (nome, categoria, preço, estoque, alerta de estoque mínimo, foto opcional, mostrar ou não na vitrine), com resumo do estoque. |
-| **Opções** | Nome do negócio, **WhatsApp** que recebe pedidos, estoque mínimo padrão, **link público da vitrine**, **backup em CSV** (produtos, vendas, movimentos de estoque) e troca de PIN. |
+| **Estoque e cadastros** | Cadastrar, **editar**, **repor estoque** e **excluir** produtos (nome, **descrição**, **variação** — tamanho, cor, sabor —, categoria, preço, estoque, alerta de estoque mínimo, foto opcional, mostrar ou não na vitrine), com resumo do estoque. A variação e um resumo da descrição aparecem no cartão, no pedido do WhatsApp e na planilha. |
+| **Opções** | Nome do negócio, **WhatsApp** que recebe pedidos, estoque mínimo padrão, **tamanho da letra** (Padrão, Grande ou Extra grande, gravado na loja e usado também na vitrine), **link público da vitrine**, **backup em CSV** e **restauração desse backup** e troca de PIN. |
 | **Vitrine do cliente** (`?loja=codigo`) | Link que o empreendedor manda aos clientes: eles montam o pedido e enviam para o WhatsApp da loja (`wa.me`). Não precisa de PIN. |
 | **★ Avaliar** (`?pagina=avaliar`) | Questionário de validação (as mesmas 16 perguntas do questionário impresso). Não precisa de PIN; as respostas são gravadas no SQLite. |
-| **📋 Pesquisador** | Resumo das avaliações (nº de respostas, médias de facilidade e utilidade, contagem de cada resposta, tarefas, comentários) e **exportação CSV**. Protegido pela senha `ADMIN_SENHA`. |
+| **📋 Pesquisador** | Resumo das avaliações (nº de respostas, médias de facilidade e utilidade, contagem de cada resposta, tarefas, comentários) e **exportação CSV**, com aviso para baixar o arquivo logo após cada resposta. Protegido pela senha `ADMIN_SENHA`. |
 
 ## Visual
 
 Interface no estilo painel: fundo claro, **barra lateral** com logo e menu (Vendas, Nova venda, Estoque e cadastros,
 Opções, Avaliar, Sair), cor principal **roxo/magenta** (`#9b1fe8` / `#c026d3`) com botões de destaque **verdes**, cartões
-brancos arredondados com sombra suave e fonte **Poppins**. No celular a barra lateral dá lugar a um menu de ícones no topo.
+brancos arredondados com sombra suave e fonte **Poppins**. A letra padrão é **Grande** (20px); em **Opções** dá para escolher Padrão (18px) ou Extra grande (24px). A escolha fica salva na loja e vale também na vitrine do cliente. No celular a barra lateral dá lugar a um menu de ícones no topo.
 Gráficos feitos com **Plotly**.
 
 ## Estrutura
@@ -38,7 +38,9 @@ requirements.txt    dependências
 
 Tabelas do SQLite: `lojas`, `produtos`, `vendas`, `itens_venda`, `movimentos_estoque`, `avaliacoes`.
 Na versão 2 a tabela `vendas` ganhou as colunas `cliente` (texto, padrão vazio) e `pago` (1 = pago, 0 = fiado a receber).
-Bancos criados pela versão 1 são atualizados sozinhos ao abrir o app (`ALTER TABLE ... ADD COLUMN`, sem perder dados;
+Nesta versão, `produtos` ganhou `descricao` e `variacao` (texto, padrão vazio) e `lojas` ganhou `tamanho_fonte`
+(`padrao`, `grande` ou `extra`; o padrão novo é `grande`).
+Bancos antigos são atualizados sozinhos ao abrir o app (`ALTER TABLE ... ADD COLUMN`, sem perder dados;
 vendas antigas em “Fiado” ficam como a receber).
 Valores em dinheiro são guardados em **centavos** (inteiros); todas as consultas usam **parâmetros** (`?`),
 o que evita injeção de SQL; cada venda é gravada numa **transação** (venda, itens e baixa de estoque juntos).
@@ -86,10 +88,17 @@ No Streamlit Community Cloud o SQLite fica no disco do servidor, que **não é p
 reiniciado, atualizado (novo commit) ou “acorda” depois de dias sem uso, o banco pode voltar vazio.
 Por isso:
 
-- **Depois de cada sessão de teste, baixe o CSV das avaliações** no Painel do pesquisador.
-- Oriente os empreendedores a usar **Opções → Backup (CSV)** com frequência.
-- Para uso definitivo, o próximo passo é trocar o SQLite por um banco hospedado (ex.: PostgreSQL),
-  mudando só o `db.py`.
+- **Depois de cada resposta, baixe o CSV das avaliações** no Painel do pesquisador (o aviso fica no topo do painel).
+- Oriente os empreendedores a usar **Opções → Backup completo (.zip)** com frequência. O zip traz os dados da
+  loja (nome, WhatsApp e link da vitrine — **sem o PIN**), os produtos (com descrição e variação), as vendas
+  e os movimentos de estoque.
+- Se os dados sumirem, a pessoa **cria a loja de novo com um PIN novo** e usa **Opções → Restaurar backup**.
+  O arquivo é conferido antes de gravar. Se a loja já tiver dados, nada é apagado até ela marcar a confirmação.
+  A restauração mexe só na loja em que a pessoa entrou. Fotos não voltam, porque a planilha não as guarda.
+- Um CSV só de produtos **atualiza** os produtos de mesmo nome e **não apaga** vendas nem o que ficou de fora.
+- **Próximo passo (não entra neste ajuste):** gravar os dados num banco hospedado, como PostgreSQL (por exemplo
+  no Neon), com a URL nos Secrets. Aí produtos, vendas e avaliações sobrevivem aos reinícios sem depender de
+  backup manual. Enquanto o app usar SQLite neste servidor gratuito, o backup continua necessário.
 
 ## Privacidade
 
